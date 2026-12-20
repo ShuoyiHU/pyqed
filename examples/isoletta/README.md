@@ -10,6 +10,33 @@ PYTHONPATH=. python examples/isoletta/fixed.py
 PYTHONPATH=. python examples/isoletta/compare_moves.py isometric_sweeps.png
 ```
 
+## Linked W and Moses moves at $J_2/J_1=0.50$
+
+```bash
+PYTHONPATH=. python examples/isoletta/j1j2_4x4_compare_moves.py
+```
+
+This example compares moving centers on the open $4\times4$ square with
+exact environments. Both methods start from the same Néel product state
+and run three round trips at $D=4$ for each seed (7, 17, 27). The seeds
+vary the initial isometric bases. Each run makes 91 linked-$W$ or 96 Moses
+updates. The CSV records the energy and tensor sizes at every update.
+The figure shows the percentage error $100(E-E_0)/|E_0|$ relative to
+exact diagonalization, with $E_0/J_1=-7.505556950081073$.
+Both files use the stem `j1j2_4x4_moves_half`.
+
+| Moving center | Median best energy | Median final energy | Free at best | Peak free |
+|---|---:|---:|---:|---:|
+| isoLETTA, linked $W$ | −7.353592 | −7.179788 | 951 | 4,342 |
+| isoPEPS, balanced Moses | −7.083834 | −7.079293 | 981 | 981 |
+
+We selected this coupling to illustrate a case where linked $W$ reaches
+a lower energy for all three seeds. Its temporary links increase the
+parameter count during transport. The table compares equal round trips
+and different peak capacities. The fixed-center runs at the same coupling
+and seed 7 favor the larger raster isoPEPS layout (−7.448707 with 1,199
+free parameters versus −7.395069 with 663 for isoLETTA).
+
 ## Four runs on the same open 4 × 4 lattice
 
 Run the scripts from the same directory. Each writes an energy history to a
