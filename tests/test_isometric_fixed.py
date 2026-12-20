@@ -8,7 +8,7 @@ torch = pytest.importorskip("torch")
 def test_fixed(model, counts):
     default = torch.get_default_dtype()
     from pyqed.isoletta.fixed import FixedIsoLETTA
-    from pyqed.isoPEPS.fixed import FixedIsoPEPS
+    from pyqed.isopeps.fixed import FixedIsoPEPS
 
     cls = FixedIsoLETTA if model == "iso" else FixedIsoPEPS
     large = cls(6, 16)

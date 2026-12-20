@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from pyqed.isoletta import ChainState, IsoLETTA
-from pyqed.isoPEPS import Cube, IsoPEPS, IsoTNS, estimate_energy
+from pyqed.isopeps import Cube, IsoPEPS, IsoTNS, estimate_energy
 
 
 def spin_action(v, shape, j2=0.0, field=None):
@@ -127,3 +127,29 @@ def test_saved_direction(tmp_path):
     continued = IsoLETTA((3, 3), 4, j2=0.725, state=state)
     continued.step()
     assert continued.step()["coordinate"] == run.step()["coordinate"]
+
+
+@pytest.mark.parametrize("shape", [(16, 8), (8, 32), (16, 16), (257, 4)])
+def test_thin_svd(shape):
+    from scipy import linalg
+
+    from pyqed.isoletta._linalg import thin_svd
+
+    rng = np.random.default_rng(23)
+    for _ in range(2):
+        a = rng.normal(size=shape[::-1]).T
+        u, s, vh = thin_svd(a)
+        np.testing.assert_allclose((u * s) @ vh, a, atol=1e-12)
+        np.testing.assert_allclose(s, linalg.svdvals(a), rtol=1e-12)
+
+
+@pytest.mark.parametrize("cls", [IsoLETTA, IsoPEPS])
+def test_small_solve_uses_spin_blocks(cls):
+    run = cls((3, 3), D=4, j2=0.7)
+    op, a = run._operator()
+    assert op.n <= 64
+    _, row = op.solve(a, 7)
+    # Starting energy, two symmetry probes, and the final residual.
+    assert row["matvecs"] == 4
+    dense = np.column_stack([op.action(q) for q in np.eye(op.n)])
+    assert row["energy"] == pytest.approx(np.linalg.eigvalsh(dense)[0], abs=1e-11, rel=0)

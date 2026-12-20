@@ -1,6 +1,6 @@
 """QR within each column and a balanced Moses move between columns."""
 
-from pyqed.isoPEPS import IsoPEPS
+from pyqed.isopeps import IsoPEPS
 
 run = IsoPEPS((3, 3), D=4, eta=4, j2=0.7).run()
 print("Best step, energy, final energy", run.best_step, run.best_energy, run.energy)

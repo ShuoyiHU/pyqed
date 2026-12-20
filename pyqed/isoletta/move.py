@@ -12,12 +12,13 @@ from time import perf_counter
 import numpy as np
 from scipy import linalg
 
+from ._linalg import thin_svd
 from .split import split
 
 
 def leading_left(matrix, count):
     """Thin SVD, completing unused columns only when count exceeds thin width."""
-    u, s, vh = linalg.svd(matrix, full_matrices=False, check_finite=False)
+    u, s, vh = thin_svd(matrix)
     if count > u.shape[1]:
         # At this point rows > columns; completion costs rows^2, never columns^2.
         u = linalg.qr(

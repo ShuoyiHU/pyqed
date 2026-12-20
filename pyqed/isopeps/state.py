@@ -15,6 +15,7 @@ from time import perf_counter
 import numpy as np
 from scipy import linalg
 
+from pyqed.isoletta._linalg import thin_svd as _thin_svd
 from pyqed.isoletta.state import Contractions
 
 
@@ -36,7 +37,7 @@ def thin_svd(matrix, *, context="svd"):
             f"{context}: nonfinite SVD input, shape={a.shape}, dtype={a.dtype}"
         )
     try:
-        return linalg.svd(a, full_matrices=False, check_finite=False)
+        return _thin_svd(a)
     except linalg.LinAlgError as first:
         scale = float(np.max(np.abs(a))) if a.size else 0.0
         warnings.warn(

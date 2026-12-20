@@ -4,14 +4,28 @@ Run these scripts from the PyQED root. The moving-center examples need NumPy,
 SciPy and opt-einsum. The fixed-center example also needs the `torch` extra.
 
 ```bash
-PYTHONPATH=. python examples/isoPEPS/j1j2.py
-PYTHONPATH=. python examples/isoPEPS/fixed.py
-PYTHONPATH=. python examples/isoPEPS/ising.py
+PYTHONPATH=. python examples/isopeps/j1j2.py
+PYTHONPATH=. python examples/isopeps/fixed.py
+PYTHONPATH=. python examples/isopeps/ising.py
 ```
+
+## Open 4 × 4 examples
+
+```bash
+PYTHONPATH=. python examples/isopeps/j1j2_4x4_fixed.py
+PYTHONPATH=. python examples/isopeps/j1j2_4x4_moses.py
+```
+
+These runs start from the same Néel product at $D=4$ and $J_2/J_1=0.70$.
+The fixed-center example optimizes the raster layout with Torch.
+The Moses example performs three round trips with balanced bond dimensions
+and exact environments. Both write CSV histories in the current directory.
+See [the four-run comparison](../isoletta/README.md#four-runs-on-the-same-open-4--4-lattice)
+for the matching isoLETTA scripts and plotting command.
 
 ## Square lattice
 
-[IsoPEPS](../../pyqed/isoPEPS/solver.py) implements an adaptation of the
+[IsoPEPS](../../pyqed/isopeps/solver.py) implements an adaptation of the
 column algorithm of [Lin, Zaletel and Pollmann (2022)](https://doi.org/10.1103/PhysRevB.106.245102)
 using the Moses move of [Zaletel and Pollmann (2020)](https://doi.org/10.1103/PhysRevLett.124.037201).
 The model is the open spin-half Heisenberg square with nearest exchange
@@ -35,7 +49,7 @@ The $6\times6$, $D=8$ exact run can require many GiB per cut. The small
 examples use the default guard. The solver never switches to a finite
 boundary rank on its own.
 
-[FixedIsoPEPS](../../pyqed/isoPEPS/fixed.py) uses the raster layout from
+[FixedIsoPEPS](../../pyqed/isopeps/fixed.py) uses the raster layout from
 `j1j2_6x6_iso_large_20261217`. It keeps vertical bonds of dimension four in
 the penultimate column and a center column at the right edge. Other
 vertical bonds have dimension one. This is a distinct fixed-center
@@ -45,7 +59,7 @@ The moving-center sweep has no global gradient refinement.
 
 ## Cubic Ising lattice
 
-[Cube](../../pyqed/isoPEPS/tebd3.py) implements the imaginary-time TEBD³
+[Cube](../../pyqed/isopeps/tebd3.py) implements the imaginary-time TEBD³
 adaptation from `isopeps666_tebd3_20261216` based on
 [Tepaske and Luitz (2021)](https://doi.org/10.1103/PhysRevResearch.3.023236).
 It evolves a real all-up state under

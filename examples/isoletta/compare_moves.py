@@ -6,7 +6,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 
 from pyqed.isoletta import IsoLETTA
-from pyqed.isoPEPS import IsoPEPS
+from pyqed.isopeps import IsoPEPS
 
 
 def plot(path):

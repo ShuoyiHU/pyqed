@@ -339,7 +339,12 @@ class Local:
         if skew > 1e-10:
             raise ArithmeticError(("Hermiticity", skew))
         if self.n <= 64:
-            m = np.column_stack([self.action(q) for q in np.eye(self.n)])
+            # These small operators already have explicit spin blocks.
+            # Assemble them directly instead of applying H to every basis vector.
+            m = self.K
+            if self.d == 2:
+                z, q = self.spin["z"], self.spin["p"]
+                m = np.block([[self.K + 0.5 * z, 0.5 * q.T], [0.5 * q, self.K - 0.5 * z]])
             vals, vecs = linalg.eigh(m, subset_by_index=(0, 0))
         else:
             op = LinearOperator((self.n, self.n), matvec=self.action, dtype=float)

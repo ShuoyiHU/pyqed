@@ -1,6 +1,6 @@
 """Imaginary-time evolution and approximate readout using copies of the state."""
 
-from pyqed.isoPEPS import Cube, estimate_energy
+from pyqed.isopeps import Cube, estimate_energy
 
 state = Cube(L=2, D=2, chi=4, h=3.5)
 print("All-up energy", estimate_energy(state)["E_est_median"])

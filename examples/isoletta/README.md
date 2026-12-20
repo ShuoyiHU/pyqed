@@ -10,6 +10,29 @@ PYTHONPATH=. python examples/isoletta/fixed.py
 PYTHONPATH=. python examples/isoletta/compare_moves.py isometric_sweeps.png
 ```
 
+## Four runs on the same open 4 × 4 lattice
+
+Run the scripts from the same directory. Each writes an energy history to a
+separate CSV. The plotting script reads the four files and writes
+`j1j2_4x4.png`. The two fixed-center scripts require Torch.
+
+```bash
+PYTHONPATH=. python examples/isoletta/j1j2_4x4_fixed.py
+PYTHONPATH=. python examples/isoletta/j1j2_4x4_linked_w.py
+PYTHONPATH=. python examples/isopeps/j1j2_4x4_fixed.py
+PYTHONPATH=. python examples/isopeps/j1j2_4x4_moses.py
+PYTHONPATH=. python examples/isoletta/plot_j1j2_4x4.py
+```
+
+All four use $D=4$, $J_2/J_1=0.70$, seed 7 and the same physical Néel
+state with energy $-2.85J_1$. Equal caps allow different parameter counts.
+The fixed-center CSV records accepted L-BFGS iterations up to 1,500 or an
+earlier stop. Each moving-center run covers three complete round trips.
+The initial measurement is update zero. The remaining 91 linked-$W$ or
+96 Moses rows include both the energy and time by stage in seconds.
+Each minimum belongs to a single run. The two types of update have
+different costs and the moving state can lose accuracy during transport.
+
 ## Moving the isometric center
 
 [solver.py](../../pyqed/isoletta/solver.py) implements real single-site sweeps.
@@ -103,7 +126,7 @@ Slurm installation or working-directory import is required. The cubic
 isoLETTA example adapts the exact solver to small Ising lattices. This port
 excludes the large-cube finite-boundary solver and experimental crossed ties.
 
-See the [isoPEPS examples](../isoPEPS/README.md) for the column and cubic methods.
+See the [isoPEPS examples](../isopeps/README.md) for the column and cubic methods.
 Run the focused tests with
 
 ```bash

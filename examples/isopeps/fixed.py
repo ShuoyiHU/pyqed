@@ -1,6 +1,6 @@
 """A short fixed-center optimization with Torch. This is a smoke test."""
 
-from pyqed.isoPEPS.fixed import FixedIsoPEPS
+from pyqed.isopeps.fixed import FixedIsoPEPS
 
 run = FixedIsoPEPS(L=4, D=4, start="dimer")
 print("Initial energy", run.measure(0.7))

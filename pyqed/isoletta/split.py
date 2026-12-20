@@ -5,9 +5,11 @@ from math import prod
 import numpy as np
 from scipy import linalg
 
+from ._linalg import thin_svd
+
 
 def polar(matrix):
-    left, _, right = linalg.svd(matrix, full_matrices=False, check_finite=False)
+    left, _, right = thin_svd(matrix)
     return left @ right
 
 
@@ -15,7 +17,7 @@ def product_factors(remainder, new_shape, old_shape):
     a, b = new_shape
     c, d = old_shape
     rearranged = remainder.reshape(a, b, c, d).transpose(0, 2, 1, 3).reshape(a * c, b * d)
-    left, singular, right = linalg.svd(rearranged, full_matrices=False, check_finite=False)
+    left, singular, right = thin_svd(rearranged)
     weight = np.sqrt(singular[0])
     x = (weight * left[:, 0]).reshape(a, c)
     y = (weight * right[0]).reshape(b, d)
@@ -87,7 +89,7 @@ def separate(matrix, old_shape, choices, *, max_iterations=512, tolerance=1e-12)
             unfolded = tensor.transpose(0, other + 1, side + 1).reshape(
                 rows * old_shape[other], old_shape[side]
             )
-            u, s, vh = linalg.svd(unfolded, full_matrices=False, check_finite=False)
+            u, s, vh = thin_svd(unfolded)
             remaining = (u[:, 0] * s[0]).reshape(rows, old_shape[other])
             qseed = linalg.svd(remaining, full_matrices=True, check_finite=False)[0][:, :count]
             seeds.append(("singleton_direct", qseed))
@@ -166,7 +168,7 @@ def split(
     results = []
     # All dimension candidates share this matrix and its leading bases.
     # Preserve the original decomposition, seeds and tie-breaking order.
-    initial_u, _, initial_vh = linalg.svd(M, full_matrices=False, check_finite=False)
+    initial_u, _, initial_vh = thin_svd(M)
     completed_u = None
     for nb, secondary in choices:
         count = nb * secondary
@@ -192,7 +194,7 @@ def split(
         def residual(q, rank):
             R = (q.conj().T @ M).reshape(dims)
             F = R.transpose(xx + yy).reshape(prod(xd), prod(yd))
-            u, s, vh = linalg.svd(F, full_matrices=False, check_finite=False)
+            u, s, vh = thin_svd(F)
             keep = min(rank, len(s))
             X = (u[:, :keep] * s[:keep]).reshape(*xd, keep)
             Y = vh[:keep].T.reshape(*yd, keep)
@@ -232,7 +234,7 @@ def split(
                 if not refine or iteration == max_iterations:
                     break
                 previous = err
-                u, _, vh = linalg.svd(M @ R.conj().T, full_matrices=False, check_finite=False)
+                u, _, vh = thin_svd(M @ R.conj().T)
                 q = u @ vh
             result = q, R, X, Y, s, shape, err, iteration, converged
             fitted_seeds.append((rank, seed, result))
