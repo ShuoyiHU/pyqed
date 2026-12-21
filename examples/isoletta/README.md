@@ -159,3 +159,54 @@ Run the focused tests with
 ```bash
 PYTHONPATH=. python -m pytest -q tests/test_isometric_sweeps.py tests/test_isometric_fixed.py
 ```
+
+## Reproducing the 6 × 6 × 6 Ising runs
+
+The historical benchmark uses open boundaries and the Pauli Hamiltonian
+$H=-\sum_{\langle ij\rangle} Z_iZ_j-3.5\sum_i X_i$. The 216 spins have 540
+nearest-neighbor bonds. The initial state is all up along Z, with seed 7
+for the unused columns. The backbone cap is 4, the forward and opening
+legs have cap 2, and the restored ties have cap 4. The temporary linked-W
+cap is **2**, overriding the current default of 4.
+
+The script uses PyQED's IsoLETTA state and linked-W mover. It requires the
+**engine** directory from the Ising666 handoff, or the unpacked December 13
+tiled production directory with the same SHA256SUMS. That dependency supplies
+the finite-r row contractions, local eigensolver, sweep scheduler and original
+checkpoint format. It is distributed with the data, separately from GitHub.
+The ordinary small-cube example uses an exact environment.
+
+Run from the PyQED root, with Python 3.11 or 3.12, NumPy and SciPy.
+The engine includes opt_einsum and threadpoolctl. Use a trusted copy on a
+shared filesystem, with an empty output directory for each fresh run.
+
+```bash
+export PYTHONPATH=.
+engine=/path/to/Ising666/engine
+python3 examples/isoletta/check_ising_666.py --engine "$engine" --output small-check
+bash examples/isoletta/submit_ising_666.sh "$engine" "$PWD/ising-jobs"
+# Set SBATCH_ACCOUNT, SBATCH_PARTITION and SBATCH_QOS for your cluster if needed.
+bash examples/isoletta/submit_ising_666.sh "$engine" "$PWD/ising-jobs" --submit
+```
+
+The comparison runs both drivers on 2×2×2 and 2×2×3 at each boundary
+rank, compares every update, and checks physical energies and fidelities
+of the initial, best and final states. The Slurm launcher first checks
+a small cube. Without --submit it only prints the proposed submissions.
+Set PYTHON to select a Python executable. The launcher skips recorded job
+IDs. To restart an interrupted run, first confirm the original job has
+stopped, then move its .id file aside and repeat the same submission.
+The driver resumes from the matching current.npz in that output directory.
+
+| Boundary rank | Round trips | Updates | CPU cores | Slurm memory |
+|---:|---:|---:|---:|---:|
+| 32 | 4 | 1,721 | 1 | 96 GiB |
+| 64 | 3 | 1,291 | 1 | 96 GiB |
+| 128 | 3 | 1,291 | 1 | 160 GiB |
+
+The original runs resumed across several engine versions. The example
+runs the tiled version from the beginning. Compare at update 1,291 for
+equal sweep counts. Finite-r estimates in steps.jsonl select best.npz.
+Remeasure that specific state independently before quoting its energy.
+Floating-point order, solver degeneracies and truncations can change the
+trajectory. Full-cube numerical identity has not been tested.
