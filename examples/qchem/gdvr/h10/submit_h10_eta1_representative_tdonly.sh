@@ -1,7 +1,7 @@
 #!/bin/bash
 #SBATCH --job-name=h10_eta1_td
-#SBATCH --output=/storage/gubingLab/hushuoyi/gdvr_tddmrg_bg_branch/July_2nd_H10/logs/h10_eta1_td_%A_%a_out.txt
-#SBATCH --error=/storage/gubingLab/hushuoyi/gdvr_tddmrg_bg_branch/July_2nd_H10/logs/h10_eta1_td_%A_%a_err.txt
+#SBATCH --output=h10_eta1_td_%A_%a_out.txt
+#SBATCH --error=h10_eta1_td_%A_%a_err.txt
 #SBATCH --partition=gubing
 #SBATCH -q huge
 #SBATCH --nodes=1
@@ -12,40 +12,7 @@
 #SBATCH --array=0-8
 
 set -euo pipefail
-
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-
-export OMP_NUM_THREADS=4
-export MKL_NUM_THREADS=4
-export OPENBLAS_NUM_THREADS=4
-export VECLIB_MAXIMUM_THREADS=4
-export NUMEXPR_NUM_THREADS=4
-export PYTHONUNBUFFERED=1
-
-source ~/.bashrc
-
-CONDA_ENV=${CONDA_ENV:-pyqed-bg}
-PYQED_REPO=${PYQED_REPO:-/share/home/gubingLab/hushuoyi/software/pyqed_bg}
-RUN_ROOT=${RUN_ROOT:-/storage/gubingLab/hushuoyi/gdvr_tddmrg_bg_branch/July_2nd_H10}
-
-conda activate "${CONDA_ENV}"
-
-if [ ! -d "${PYQED_REPO}" ]; then
-    echo "PYQED_REPO=${PYQED_REPO} does not exist."
-    echo "Set PYQED_REPO to the BG checkout, for example:"
-    echo "  export PYQED_REPO=/share/home/gubingLab/hushuoyi/software/pyqed_bg"
-    exit 1
-fi
-
-export PYTHONPATH="${PYQED_REPO}:${PYTHONPATH:-}"
-export MPLCONFIGDIR="/tmp/mplconfig_${USER}"
-mkdir -p "${MPLCONFIGDIR}"
-mkdir -p "${RUN_ROOT}/logs" "${RUN_ROOT}/benchmark_results"
-
-python - <<'PY'
-import pyqed
-print("Using pyqed from:", pyqed.__file__, flush=True)
-PY
+source "${SLURM_SUBMIT_DIR:?Submit from the repository root}/examples/qchem/gdvr/h10/job_env.sh"
 
 GEOMETRIES=(afm afm afm bonding bonding bonding edge_localized edge_localized edge_localized)
 INTENSITIES=(off I1e13 I5e14 off I1e13 I5e14 off I1e13 I5e14)
@@ -71,10 +38,10 @@ echo "geometry = ${GEOMETRY}"
 echo "intensity = ${INTENSITY}"
 echo "drive amplitude = ${AMPLITUDE}"
 echo "CAP = width 3.5, eta 1.0, order 2"
-echo "TD = dt 0.1, save_every 1, D 40"
+echo "TD = dt 0.1, save_every 1, D $GDVR_D, Nz $GDVR_NZ"
 echo "DMRG cache = required; static DMRG will not be recomputed"
 echo "============================================================"
 
-python "${RUN_ROOT}/run_h10_eta1_representative_tdonly.py" --task-index "${TASK_ID}"
+"$GDVR_PYTHON" "${RUN_ROOT}/run_h10_eta1_representative_tdonly.py" --task-index "${TASK_ID}"
 
 echo "Finished H10 eta=1 representative CAP geometry=${GEOMETRY}, intensity=${INTENSITY}"

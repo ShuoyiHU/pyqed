@@ -38,6 +38,7 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--geometry", choices=sorted(GEOMETRIES), required=True)
     parser.add_argument("--output-root", type=Path, default=SCRIPT_PATH.with_name("benchmark_results"))
+    parser.add_argument("--nz", type=int, default=64)
     parser.add_argument("--bond-dim", type=int, default=40)
     parser.add_argument("--newton-cycles", type=int, default=200)
     parser.add_argument("--newton-tol", type=float, default=1.0e-6)
@@ -52,7 +53,7 @@ def parse_args(argv=None):
 def main(argv=None):
     args = parse_args(argv)
     geometry = GEOMETRIES[args.geometry]
-    grid = expanded_grid(cap_width=args.cap_width)
+    grid = expanded_grid(original_nz=args.nz, cap_width=args.cap_width)
     atom_z = np.asarray(geometry["atom_z"], dtype=float)
     coords = [(0.0, 0.0, float(z)) for z in atom_z]
 

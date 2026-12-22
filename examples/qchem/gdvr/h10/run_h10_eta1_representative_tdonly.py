@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -12,7 +13,7 @@ from pathlib import Path
 SCRIPT_PATH = Path(__file__).resolve()
 RUN_ROOT = SCRIPT_PATH.parent
 DRIVER = RUN_ROOT / "h10_bg_tdvp_cap.py"
-BENCHMARK_ROOT = RUN_ROOT / "benchmark_results"
+BENCHMARK_ROOT = Path(os.environ.get("GDVR_RESULTS", RUN_ROOT / "benchmark_results"))
 
 GEOMETRIES = ("afm", "bonding", "edge_localized")
 INTENSITIES = ("off", "I1e13", "I5e14")
@@ -23,8 +24,8 @@ AMPLITUDES = {
 }
 
 LZ = 18.0
-NZ = 64
-BOND_DIM = 40
+NZ = int(os.environ.get("GDVR_NZ", "64"))
+BOND_DIM = int(os.environ.get("GDVR_D", "40"))
 NEWTON_CYCLES = 200
 DT = 0.1
 OMEGA = 0.05841455452769231
@@ -75,7 +76,7 @@ def has_tdvp_output(output_dir: Path) -> bool:
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument("--task-index", type=int, help="Run one case from the built-in six-case list.")
+    group.add_argument("--task-index", type=int, help="Run one case from the built-in nine-case list.")
     group.add_argument("--all", action="store_true", help="Run all nine cases sequentially.")
     group.add_argument("--list", action="store_true", help="List built-in cases and exit.")
     parser.add_argument(
@@ -126,6 +127,8 @@ def run_case(geometry: str, intensity: str, *, python: str, resume_existing: boo
         geometry,
         "--intensity",
         intensity,
+        "--nz",
+        str(NZ),
         "--bond-dim",
         str(BOND_DIM),
         "--newton-cycles",

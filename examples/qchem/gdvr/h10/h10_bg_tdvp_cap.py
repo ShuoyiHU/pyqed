@@ -294,6 +294,8 @@ def make_dmrg_cache_metadata(args, geometry, atom_z, grid, build_params, newton_
         "newton_params": newton_params,
         "dmrg_params": dmrg_params,
         "pyqed_path": pyqed.__file__,
+        "pyqed_commit": git_text(["rev-parse", "HEAD"]),
+        "python_executable": sys.executable,
     }
     cache_key = (
         f"h10_{args.geometry}_Nz{grid['nz']}_Lz{grid['lz']:.8f}_"
@@ -386,6 +388,7 @@ def parse_args(argv=None):
     parser.add_argument("--geometry", choices=sorted(GEOMETRIES), required=True)
     parser.add_argument("--intensity", choices=sorted(INTENSITIES), required=True)
     parser.add_argument("--output-dir", type=Path, default=None)
+    parser.add_argument("--nz", type=int, default=64)
     parser.add_argument("--bond-dim", type=int, default=40)
     parser.add_argument("--dt", type=float, default=0.1)
     parser.add_argument("--omega", type=float, default=0.05841455452769231)
@@ -416,7 +419,7 @@ def main(argv=None):
     intensity = INTENSITIES[args.intensity]
     amplitude = float(args.drive_amplitude) if args.drive_amplitude is not None else float(intensity["drive_amplitude"])
 
-    grid = expanded_grid(cap_width=args.cap_width)
+    grid = expanded_grid(original_nz=args.nz, cap_width=args.cap_width)
     field, total_time = make_field(amplitude, args.omega, args.cycles)
     steps = int(np.ceil(total_time / float(args.dt)))
     cap_settings = {"width": float(args.cap_width), "strength": float(args.cap_strength), "order": int(args.cap_order)}
@@ -468,6 +471,7 @@ def main(argv=None):
         "script": str(SCRIPT_PATH),
         "output_dir": str(output_dir),
         "python": sys.version,
+        "python_executable": sys.executable,
         "platform": platform.platform(),
         "numpy_version": np.__version__,
         "pyqed_path": pyqed.__file__,
@@ -504,13 +508,22 @@ def main(argv=None):
         },
         "observables": ["mu_z", "force_mpo"],
     }
-    write_json(output_dir / "setup.json", setup)
+    previous = output_dir / "setup.json"
+    if previous.exists():
+        prior = read_json(previous)
+        keys = ("geometry", "grid", "build_params", "rhf_params", "newton_params",
+                "dmrg_params", "td_params", "field", "pyqed_path", "python_executable")
+        if (prior.get("git", {}).get("commit") != setup["git"]["commit"]
+                or any(prior.get(key) != json.loads(json.dumps(setup[key], default=json_default))
+                       for key in keys)):
+            raise ValueError("Existing job has different inputs or code. Use a fresh output directory.")
+    write_json(previous, setup)
 
     print("=" * 72, flush=True)
     print("[H10 BG TDVP CAP] setup", flush=True)
     print(f"geometry        : {args.geometry}", flush=True)
     print(f"intensity       : {args.intensity} amplitude={amplitude:.16g}", flush=True)
-    print(f"grid            : original Lz={ORIGINAL_LZ}, Nz={ORIGINAL_NZ}, dz={grid['dz']:.8f}", flush=True)
+    print(f"grid            : original Lz={ORIGINAL_LZ}, Nz={args.nz}, dz={grid['dz']:.8f}", flush=True)
     print(f"simulation grid : Lz={grid['lz']:.8f}, Nz={grid['nz']}, CAP |z|>={grid['cap_start_abs_z']:.8f}, width={args.cap_width}", flush=True)
     print(f"TD              : dt={args.dt}, steps={steps}, save_every={args.save_every}, D={args.bond_dim}", flush=True)
     print(f"output          : {output_dir}", flush=True)

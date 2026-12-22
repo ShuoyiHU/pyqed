@@ -687,3 +687,36 @@ def test_direct_gdvr_tddmrg_can_use_block_sparse_tdvp_backend(monkeypatch):
 
     assert hasattr(td.final_state.factors[0], "qns")
     np.testing.assert_allclose(td.pre_normalization_norms, np.ones(1), atol=1.0e-12)
+
+
+def test_gdvr_block_sparse_cap_restarts_from_explicit_state(monkeypatch):
+    """H10 uses a saved state and restarts TDVP at each output step."""
+    mf = _ToyGDVRRHF()
+    td = TDDMRG(mf).build()
+    td._use_exact_dense_td = lambda: False
+    td.optimize_ground_state(D=4, symmetry_list=["charge", "sz"])
+    state = td.dmrg.ground_state.copy()
+
+    def unexpected_optimization(*args, **kwargs):
+        raise AssertionError("an explicit state must bypass ground-state preparation")
+
+    monkeypatch.setattr(TDDMRG, "optimize_ground_state", unexpected_optimization)
+    options = dict(
+        dt=0.01, D=4, integrator="tdvp", tdvp_projection_backend="block-sparse",
+        field=lambda t: np.array([0., 0., 0.1 * np.cos(t)]),
+        cap={"width": 0.5, "strength": 1., "order": 2},
+        e_ops=[td.get_interaction_mpo(axis=2), force_mpo(mf.mol)],
+        track_energy=False, progress=False,
+    )
+    td.run(psi0=state.copy(), steps=2, **options)
+    reference = td.observables.copy()
+    norms = td.pre_normalization_norm2.copy()
+    assert np.all((norms > 0.) & (norms < 1.))
+    restarted = TDDMRG(mf).build()
+    restarted._use_exact_dense_td = lambda: False
+    for step in range(2):
+        restarted.run(psi0=state, t0=step*options["dt"], steps=1, **options)
+        state = restarted.final_state.copy()
+        assert hasattr(state.factors[0], "qns")
+        np.testing.assert_allclose(restarted.observables[0], reference[step], atol=1e-11, rtol=0)
+        np.testing.assert_allclose(restarted.pre_normalization_norm2[0], norms[step], atol=1e-11, rtol=0)
