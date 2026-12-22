@@ -1042,6 +1042,7 @@ class TDMPS:
         measure_observables=True,
         track_energy=True,
         progress=True,
+        progress_every=None,
     ):
         """
         Run time evolution.
@@ -1067,6 +1068,11 @@ class TDMPS:
             raise ValueError("steps must be non-negative.")
         if interval <= 0:
             raise ValueError("interval must be a positive integer.")
+        if progress_every is None:
+            progress_every = max(1, int(steps) // 20) if steps else 1
+        progress_every = int(progress_every)
+        if progress_every <= 0:
+            raise ValueError("progress_every must be a positive integer.")
         if e_ops is None:
             e_ops = []
             
@@ -1161,6 +1167,13 @@ class TDMPS:
                 tdvp_truncation_errors[total_step] = getattr(self, "_last_step_tdvp_truncation_error", 0.0)
                 time += dt
                 total_step += 1
+                if progress and (total_step == steps or total_step % progress_every == 0):
+                    print(
+                        f"  TD step {total_step}/{steps}, t={time:.6f}, "
+                        f"norm2={pre_norm2[total_step - 1]:.6e}, "
+                        f"tdvp_err={tdvp_truncation_errors[total_step - 1]:.6e}",
+                        flush=True,
+                    )
             completed_steps = checkpoint
 
             if measure_observables:

@@ -11,6 +11,7 @@ from pyqed.qchem.dmrg.tddmrg import TDDMRG as BaseTDDMRG, _mpo_site_to_dense_fac
 from pyqed.qchem.dmrg.dmrg import (
     _accumulate_symbolic_term,
     _build_spatial_active_hamiltonian_matrix,
+    _build_spatial_s2_term_map,
     _build_tensor_mpo_from_symbolic_terms,
     _group_spin_orbital_mpo_pairs,
     _materialize_symbolic_terms,
@@ -409,7 +410,14 @@ def _build_spatial_abelian_mpo_from_symbolic_terms(
     return TensorMPO(factors, homogenous=False), len(terms)
 
 
-def build_gdvr_spatial_hamiltonian_mpo(mol, *, cutoff=1.0e-12, symbolic_algo="qr"):
+def build_gdvr_spatial_hamiltonian_mpo(
+    mol,
+    *,
+    cutoff=1.0e-12,
+    symbolic_algo="qr",
+    spin_purification=False,
+    shift=None,
+):
     """Build the GDVR electronic Hamiltonian MPO on d=4 spatial sites."""
     if mol.hcore is None or mol.eri_j is None or mol.shapes is None:
         raise ValueError("Build the GDVR molecule before building a GDVR MPO.")
@@ -424,6 +432,24 @@ def build_gdvr_spatial_hamiltonian_mpo(mol, *, cutoff=1.0e-12, symbolic_algo="qr
         m,
         cutoff=cutoff,
     )
+    spin_term_count = 0
+    if spin_purification:
+        if shift is None:
+            raise ValueError("A spin-purification shift is required.")
+        spin_terms = _build_spatial_s2_term_map(
+            nspatial,
+            scale=float(shift),
+            cutoff=cutoff,
+        )
+        spin_term_count = len(spin_terms)
+        for (symbol, dofs), factor in spin_terms.items():
+            accumulate_spatial_symbolic_term(
+                term_map,
+                symbol,
+                list(dofs),
+                factor,
+                tol=cutoff,
+            )
     mpo, term_count = _build_spatial_abelian_mpo_from_symbolic_terms(
         basis_sites,
         term_map,
@@ -435,6 +461,7 @@ def build_gdvr_spatial_hamiltonian_mpo(mol, *, cutoff=1.0e-12, symbolic_algo="qr
         "pipeline": "gdvr_collocated_blocks->spatial_d4_autompo->native_abelian_mpo",
         "native_abelian_mpo": True,
         "symbolic_terms": int(term_count),
+        "spin_penalty_terms": int(spin_term_count),
         "mpo_max_bond": int(max(mpo.bond_orders())),
         "site": "spatial",
         "physical_dim": 4,
@@ -2713,6 +2740,8 @@ class TDDMRG(BaseTDDMRG):
             self.gdvr_mf.mol,
             cutoff=self.gdvr_mpo_cutoff,
             symbolic_algo=self.gdvr_symbolic_algo,
+            spin_purification=self.spin_purification,
+            shift=self.shift,
         )
         self.H_raw = tensor_mpo.factors
         self.H = tensor_mpo.factors
@@ -2721,6 +2750,8 @@ class TDDMRG(BaseTDDMRG):
             id(self.gdvr_mf.mol),
             self.gdvr_mpo_cutoff,
             self.gdvr_symbolic_algo,
+            bool(self.spin_purification),
+            None if self.shift is None else float(self.shift),
         )
         self._symmetric_mpo_cache = {}
         self._active_integral_build_info = {

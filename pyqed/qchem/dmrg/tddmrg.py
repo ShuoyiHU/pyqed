@@ -8,7 +8,7 @@ from pyqed.mps.tdmps import TDMPS
 from pyqed.mps.decompose import decompose, tt_to_tensor
 
 from ..rttdhf import gaussian_pulse
-from .dmrg import DMRG, _build_one_body_tensor_mpo, BasisSimpleElectron
+from .dmrg import DMRG, _build_one_body_tensor_mpo, _group_spin_orbital_mpo_pairs, BasisSimpleElectron
 from .overlap import _dense_exact_fock_operator, _unitary_rotation_mpo
 
 
@@ -158,6 +158,7 @@ class TDDMRG(DMRG):
         low_rank_mpo=False,
         low_rank_mpo_bond=None,
         low_rank_mpo_batch_size=4,
+        orbital_layout=None,
     ):
         super().__init__(
             mf,
@@ -171,6 +172,7 @@ class TDDMRG(DMRG):
             low_rank_mpo=low_rank_mpo,
             low_rank_mpo_bond=low_rank_mpo_bond,
             low_rank_mpo_batch_size=low_rank_mpo_batch_size,
+            orbital_layout=orbital_layout,
         )
         self.bond_dim = None
         self.tdmps = None
@@ -535,13 +537,19 @@ class TDDMRG(DMRG):
         if self._interaction_mpo_cache is None:
             ao_op = self.get_interaction_ao()
             basis_sites = [BasisSimpleElectron(i) for i in range(2 * self.ncas)]
+            spatial_sites = getattr(self, "site", None) == "spatial"
             mpo_list = []
             for comp in range(3):
                 spatial_matrix = self.mo_cas.conj().T @ ao_op[comp] @ self.mo_cas
                 if not np.any(np.abs(spatial_matrix) > 1e-14):
-                    mpo = self._zero_mpo(2 * self.ncas, dtype=np.asarray(spatial_matrix).dtype)
+                    if spatial_sites:
+                        mpo = self._zero_mpo(self.ncas, phys_dim=4, dtype=np.asarray(spatial_matrix).dtype)
+                    else:
+                        mpo = self._zero_mpo(2 * self.ncas, dtype=np.asarray(spatial_matrix).dtype)
                 else:
                     mpo, _ = _build_one_body_tensor_mpo(basis_sites, np.asarray(spatial_matrix))
+                    if spatial_sites:
+                        mpo = _group_spin_orbital_mpo_pairs(mpo)
                 mpo_list.append(mpo)
             self._interaction_mpo_cache = tuple(mpo_list)
 
@@ -728,6 +736,7 @@ class TDDMRG(DMRG):
         measure_observables=True,
         track_energy=True,
         progress=True,
+        progress_every=None,
         D=None,
     ):
         if dt is None:
@@ -795,6 +804,7 @@ class TDDMRG(DMRG):
             measure_observables=measure_observables,
             track_energy=track_energy,
             progress=progress,
+            progress_every=progress_every,
         )
         self.times = self.tdmps.times
         self.observables = self.tdmps.observables

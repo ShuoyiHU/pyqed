@@ -29899,6 +29899,13 @@ def optimize_two_sites(
             return E[0], A, B, trunc, m
         return E, A, B, trunc, m, AA_list
 
+
+def _state_average_energy_converged(previous_by_direction, direction, energy, tol):
+    """Compare a state-average sweep energy with the same sweep direction."""
+    previous = previous_by_direction.get(direction)
+    previous_by_direction[direction] = energy
+    return previous is not None and abs(energy - previous) < tol
+
 def two_site_dmrg(
     mps,
     mpo,
@@ -30117,6 +30124,7 @@ def two_site_dmrg(
 
     # Skip dense expectation check for U1 to avoid crash
     Eold = 0.0
+    state_average_previous = {}
     converged = False
     gauge = None
 
@@ -48738,12 +48746,18 @@ def two_site_dmrg(
         )
         gauge = "Left"
 
-        if abs(e_avg - Eold) < conv:
+        if nstates > 1:
+            energy_converged = _state_average_energy_converged(
+                state_average_previous, "lr", e_avg, conv
+            )
+        else:
+            energy_converged = abs(e_avg - Eold) < conv
+        if energy_converged:
             if verbose >= 1:
                 print("DMRG Converged at sweep {}. \n average energy = {}".format(sweep, e_avg))
             converged = True
             break
-        else:
+        elif nstates == 1:
             Eold = e_avg
         if sweep * 2 + 1 >= nsweep_half:
             break
@@ -48894,12 +48908,18 @@ def two_site_dmrg(
             updates=half_updates,
         )
         gauge = "Right"
-        if abs(e_avg - Eold) < conv:
+        if nstates > 1:
+            energy_converged = _state_average_energy_converged(
+                state_average_previous, "rl", e_avg, conv
+            )
+        else:
+            energy_converged = abs(e_avg - Eold) < conv
+        if energy_converged:
             if verbose >= 1:
                 print("DMRG Converged at sweep {}. \n average energy = {}".format(sweep, e_avg))
             converged = True
             break
-        else:
+        elif nstates == 1:
             Eold = e_avg
 
     if not_conv_err == True:

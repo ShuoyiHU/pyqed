@@ -124,6 +124,34 @@ def _global_symmetric_mpo_cache_key(
         _site_qn_maps_cache_signature(site_qn_maps),
     )
 
+
+def _mpo_factor_list(mpo):
+    return mpo.factors if hasattr(mpo, "factors") else mpo
+
+
+def _mpo_has_abelian_site_tensors(mpo):
+    factors = _mpo_factor_list(mpo)
+    return len(factors) > 0 and all(hasattr(site, "qns") for site in factors)
+
+
+def _mpo_has_native_abelian_site_tensors(mpo):
+    factors = _mpo_factor_list(mpo)
+    return len(factors) > 0 and all(
+        type(site).__name__ == "AbelianSiteTensorData" for site in factors
+    )
+
+
+def _take_tensor_dmrg_runtime_options(kwargs):
+    """Remove low-level sweep/checkpoint controls from a qchem run argument map."""
+    defaults = {
+        "sweep_callback": None,
+        "checkpoint_path": None,
+        "resume_from": None,
+        "checkpoint_interval": 1,
+        "recenter_final": True,
+    }
+    return {name: kwargs.pop(name, default) for name, default in defaults.items()}
+
 from pyqed.qchem.jordan_wigner.spinful import SpinHalfFermionOperators
 
 # from numba import vectorize, float64, jit
@@ -4352,6 +4380,12 @@ class DMRG(CASCI):
         native_symmetric_mpo_storage = bool(
             resolved_abelian_options.get("native_site_storage", False)
         )
+        hamiltonian_already_abelian = _mpo_has_abelian_site_tensors(self.H)
+        hamiltonian_already_native = _mpo_has_native_abelian_site_tensors(self.H)
+        if hamiltonian_already_native and not native_symmetric_mpo_storage:
+            native_symmetric_mpo_storage = True
+            resolved_abelian_options["native_site_storage"] = True
+            abelian_matvec_options["native_site_storage"] = True
         # Initialize Symmetry
         self.sym_mgr = SymmetryManager(symmetry_list, orb_sym=getattr(self, "orb_sym", None))
         if self.sym_mgr.enabled:
@@ -4466,24 +4500,34 @@ class DMRG(CASCI):
             else:
                 final_H = self._symmetric_mpo_cache.get(sym_cache_key)
                 if final_H is None:
-                    self._log(
-                        "  Converting MPO to native Abelian tensors..."
-                        if native_symmetric_mpo_storage
-                        else "  Converting MPO to legacy symmetric tensors..."
-                    )
-                    t_convert = time.perf_counter()
-                    final_H = dense_to_symmetric_mpo(
-                        self.H,
-                        site_qn_maps,
-                        native_site_storage=native_symmetric_mpo_storage,
-                    )
-                    timings = self._active_integral_build_info.setdefault(
-                        "build_timings",
-                        {},
-                    )
-                    timings["symmetric_hamiltonian_convert_s"] = float(
-                        time.perf_counter() - t_convert
-                    )
+                    if hamiltonian_already_abelian:
+                        self._log("  Reusing prebuilt Abelian MPO tensors.")
+                        final_H = _mpo_factor_list(self.H)
+                        timings = self._active_integral_build_info.setdefault(
+                            "build_timings",
+                            {},
+                        )
+                        timings["symmetric_hamiltonian_convert_s"] = 0.0
+                        timings["symmetric_hamiltonian_prebuilt_abelian"] = True
+                    else:
+                        self._log(
+                            "  Converting MPO to native Abelian tensors..."
+                            if native_symmetric_mpo_storage
+                            else "  Converting MPO to legacy symmetric tensors..."
+                        )
+                        t_convert = time.perf_counter()
+                        final_H = dense_to_symmetric_mpo(
+                            self.H,
+                            site_qn_maps,
+                            native_site_storage=native_symmetric_mpo_storage,
+                        )
+                        timings = self._active_integral_build_info.setdefault(
+                            "build_timings",
+                            {},
+                        )
+                        timings["symmetric_hamiltonian_convert_s"] = float(
+                            time.perf_counter() - t_convert
+                        )
                     self._symmetric_mpo_cache[sym_cache_key] = final_H
                     self._log(f"  MPO Converted. Sites: {len(final_H)}")
                 else:
@@ -4696,6 +4740,7 @@ class DMRG(CASCI):
             use_symmetry=use_symmetry,
             native_site_storage=native_initial_guess_storage,
         )
+        tensor_dmrg_runtime_options = _take_tensor_dmrg_runtime_options(kwargs)
         schedule = self._normalize_dmrg_schedule(self.D, nsweeps, D_schedule=D_schedule, nsweeps_schedule=nsweeps_schedule)
         t0 = time.time()
         current_guess = mps0
@@ -4733,6 +4778,7 @@ class DMRG(CASCI):
                 final_expectation=(
                     True if final_expectation is None else bool(final_expectation)
                 ),
+                **tensor_dmrg_runtime_options,
             )
             if self._active_integral_build_info is not None:
                 self._active_integral_build_info[
@@ -4744,7 +4790,10 @@ class DMRG(CASCI):
             current_guess = dmrg.ground_state.copy()
         self.dmrg = dmrg
         # Report
-        e_dmrg_total = dmrg.e_tot + self.e_core
+        if self.nstates == 1:
+            e_dmrg_total = dmrg.e_tot + self.e_core
+        else:
+            e_dmrg_total = np.asarray(dmrg.e_tot) + self.e_core
         if self.spin_purification:
             compute_s2 = True
         s2_val = self.calc_spin_square() if compute_s2 else None
