@@ -40,3 +40,9 @@ PYTHONPATH=. python -m pytest -q tests/test_gdvr_tddmrg.py::test_gdvr_block_spar
 ```
 
 This small test compares two consecutive steps with two one-step calls using the saved state. Agreement here does not establish convergence for H10.
+
+## SU(2) ground-state benchmark
+
+See the [portable CPU and CUDA workflow](gpu/README.md) for a matched
+ground-state comparison. Its reduced SU(2) states require conversion before
+use with the original TDVP jobs.
