@@ -153,3 +153,118 @@ def test_small_solve_uses_spin_blocks(cls):
     assert row["matvecs"] == 4
     dense = np.column_stack([op.action(q) for q in np.eye(op.n)])
     assert row["energy"] == pytest.approx(np.linalg.eigvalsh(dense)[0], abs=1e-11, rel=0)
+
+
+@pytest.mark.parametrize("kwargs", [{"j2": 0.7}, {"field": 2.3}])
+def test_fitted_sweep_against_spin_basis(kwargs, tmp_path):
+    """Check both directions including every row change and the physical spin on W."""
+    shape = (3, 3)
+    run = IsoLETTA(shape, 4, boundary_rank=64, **kwargs)
+    rng = np.random.default_rng(76)
+    for i in range(17):
+        row = run.step()
+        v = run.state.dense()
+        assert row["boundary_rank"] == 64
+        assert row["residual"] < 1e-9
+        expected = np.vdot(v, spin_action(v, shape, **kwargs))
+        np.testing.assert_allclose(row["energy"], expected, atol=1e-10, rtol=0)
+        if i in (2, 6, 12):
+            op, a = run._operator()
+            trial = rng.normal(size=a.shape) + 1j * rng.normal(size=a.shape)
+            trial /= np.linalg.norm(trial)
+            altered = run.state.copy()
+            altered.arrays[altered.center] = trial
+            y = spin_action(altered.dense(), shape, **kwargs)
+            np.testing.assert_allclose(
+                np.vdot(a, op.action(trial)), np.vdot(v, y), atol=1e-10, rtol=0
+            )
+    assert row["row_fit_cumulative"]["hits"] > 0
+    path = tmp_path / "rows.npz"
+    run.best_state.save(path)
+    cold = IsoLETTA(
+        shape, 4, state=ChainState.load(path), boundary_rank=64, cache_bytes=0, **kwargs
+    )
+    assert cold.measure() == pytest.approx(run.best_energy, abs=1e-10, rel=0)
+
+
+def test_row_invalidation():
+    run = IsoLETTA((4, 4), 4, j2=0.65, boundary_rank=8)
+    initial = run.measure()
+    assert run._rows.rowcache.stats["cuts"] > 0
+    assert run.measure() == pytest.approx(initial, abs=1e-11, rel=0)
+    for node in ("A0", "A14"):
+        state = run.state
+        site = state.site_of[node]
+        physical = state.physical_node[site]
+        tensor = state.arrays[physical]
+        axis = state.labels[physical].index(f"p{site}")
+        tensor[:] = np.flip(tensor, axis=axis).copy()
+        cold = IsoLETTA(state.shape, 4, state=state, j2=0.65, boundary_rank=8, cache_bytes=0)
+        value = run.measure()
+        assert abs(value - initial) > 1e-3
+        assert value == pytest.approx(cold.measure(), abs=1e-11, rel=0)
+        initial = value
+
+
+def test_streamed_fit():
+    from collections import Counter
+
+    from pyqed.isoletta._row_fit import compress, dense
+
+    rng = np.random.default_rng(4)
+    terms = [
+        [rng.normal(size=(m, 3, n)) for m, n in [(1, 4), (4, 4), (4, 4), (4, 1)]] for _ in range(3)
+    ]
+    target = sum(map(dense, terms))
+    for limit in [0, 65536]:
+        stats = Counter()
+        seed = compress(terms, 2, False, stats, limit)
+        fitted = compress(terms, 2, True, stats, limit)
+        assert max(t.shape[2] for t in fitted) <= 2
+        assert stats["sweeps"] > 0
+        assert (
+            np.linalg.norm(dense(fitted) - target) <= np.linalg.norm(dense(seed) - target) + 1e-11
+        )
+
+
+def test_row_rank_limits():
+    for rank in (0, -1, 1.5, True):
+        with pytest.raises(ValueError, match="boundary_rank"):
+            IsoLETTA((3, 3), 4, boundary_rank=rank)
+    with pytest.raises(ValueError, match="boundary_rank"):
+        IsoLETTA((2, 2, 2), 4, field=3.5, boundary_rank=32)
+    with pytest.raises(MemoryError):
+        IsoLETTA((3, 3), 4, boundary_rank=8, max_cut_bytes=1).measure()
+
+
+def test_retry_svd(monkeypatch):
+    from pyqed.isoletta import _linalg
+
+    def fail(matrix):
+        raise np.linalg.LinAlgError("injected failure")
+
+    monkeypatch.setattr(_linalg, "_gesdd", fail)
+    matrix = np.random.default_rng(4).normal(size=(19, 7))
+    with pytest.warns(RuntimeWarning, match="gesvd"):
+        u, s, vh = _linalg.thin_svd(matrix)
+    assert len(s) == 7
+    np.testing.assert_allclose((u * s) @ vh, matrix, atol=1e-13, rtol=0)
+    with pytest.raises(FloatingPointError):
+        _linalg.thin_svd(np.array([[np.nan]]))
+
+
+def test_resume_optimized_center(tmp_path):
+    run = IsoLETTA((3, 3), 4, j2=0.7, boundary_rank=64)
+    for _ in range(12):
+        run.step()
+    path = tmp_path / "center.npz"
+    run.state.save(path)
+    resumed = IsoLETTA(
+        (3, 3), 4, j2=0.7, boundary_rank=64, state=ChainState.load(path), resume=True
+    )
+    first = resumed.step()
+    reference = run.step()
+    assert first["coordinate"] == reference["coordinate"]
+    assert first["energy"] == pytest.approx(reference["energy"], abs=1e-10, rel=0)
+    with pytest.raises(ValueError, match="resume"):
+        IsoLETTA((3, 3), 4, j2=0.7, boundary_rank=64, resume=True)

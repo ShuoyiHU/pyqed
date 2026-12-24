@@ -1,4 +1,4 @@
-"""Common real-valued single-site updates for the two isometric networks."""
+"""Common single-site updates for the two isometric networks."""
 
 from time import perf_counter
 
@@ -43,7 +43,10 @@ class Sweep:
         """Contract the current normalized state without any center moves."""
         op, a = self._operator(reverse)
         v = op.flat(a)
-        return float(v @ op.action(v) / (v @ v))
+        value = np.vdot(v, op.action(v)) / np.vdot(v, v)
+        if not np.isfinite(value) or abs(value.imag) > 1e-10 * max(1.0, abs(value)):
+            raise ArithmeticError("Invalid center expectation")
+        return float(value.real)
 
     def step(self):
         """Perform one local solve, moving first except at the initial center."""
@@ -56,6 +59,8 @@ class Sweep:
         t3 = perf_counter()
         if (
             move["kind"] in ("QR", "reflect")
+            and self.energy is not None
+            and "boundary_rank" not in row
             and abs(row["energy_before_solve"] - self.energy) > 1e-8
         ):
             raise ArithmeticError("Gauge move changed the energy")
@@ -76,9 +81,12 @@ class Sweep:
             move_seconds=t1 - t0,
             preparation_seconds=t2 - t1,
             solve_seconds=t3 - t2,
-            reused_tensors=self._sides.reused,
-            transfer_flops=sum(t["flops"] for t in self._sides.stats),
         )
+        if "boundary_rank" not in row:
+            row.update(
+                reused_tensors=self._sides.reused,
+                transfer_flops=sum(t["flops"] for t in self._sides.stats),
+            )
         self.history.append(row)
         if self.energy < self.best_energy:
             self.best_energy = self.energy

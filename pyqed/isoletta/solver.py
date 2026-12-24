@@ -53,13 +53,21 @@ def sequence(n):
 
 
 class IsoLETTA(Sweep):
-    """Exact-environment spin sweeps with linked W tensors.
+    """Moving-center spin sweeps with linked W tensors.
 
     The graph split adapts the isometric approach of Zaletel and Pollmann,
     Phys. Rev. Lett. 124, 037201 (2020). The single-site linked residual
     and endpoint merge are specific to isoLETTA. Transfers truncate the state.
     Use j2 for the square Heisenberg model, or field for the Pauli Ising model.
     D caps the backbone, chi the linked residual and reverse_cap the restored u.
+
+    The default contracts the environment exactly. For a rectangle, set
+    boundary_rank to cap the operator MPS on frozen rows. This project-specific
+    variant fits row sums by alternating least squares in a Hermitian basis.
+    The resulting energies are estimates and need not bound the ground energy.
+    The active row uses complex tensors with the same linked-W moves.
+    Pass resume=True with an optimized state to move before the next solve.
+    A fresh history starts at the first new update.
     """
 
     sequence = staticmethod(sequence)
@@ -77,16 +85,26 @@ class IsoLETTA(Sweep):
         seed=7,
         cache_bytes=256 << 20,
         max_cut_bytes=2 << 30,
+        boundary_rank=None,
         state=None,
         direction=None,
+        resume=False,
     ):
         shape = tuple(shape)
+        if resume and state is None:
+            raise ValueError("resume requires an already optimized state")
+        self.initial_solve = not resume
         if direction is None:
             direction = -1 if state is None else state.direction
         if len(shape) not in (2, 3) or min(shape) < 2 or (len(shape) == 3 and field is None):
             raise ValueError("Use a rectangle or a cuboid with an Ising field")
         if D < 1 or chi < 1 or reverse_cap < 2 or direction not in (-1, 1):
             raise ValueError("Expected positive D and chi, reverse_cap >= 2 and direction +/-1")
+        if boundary_rank is not None and (
+            len(shape) != 2 or type(boundary_rank) is not int or boundary_rank < 1
+        ):
+            raise ValueError("boundary_rank requires a rectangle and a positive integer")
+        self.boundary_rank = boundary_rank
         geometry = tie_graph(shape, guard=len(shape) - 1)
         if state is None:
             state = product_state(shape, D, geometry["ties"], seed, polarized=field is not None)
@@ -111,11 +129,23 @@ class IsoLETTA(Sweep):
         self._check()
         super().__init__(state.coordinates, j2, field, seed, cache_bytes, max_cut_bytes)
 
+        if boundary_rank is not None:
+            from ._rows import RowEngine
+
+            self._rows = RowEngine(state, boundary_rank, j2, field, max_cut_bytes, cache_bytes)
+
+    def _operator(self, reverse=False):
+        if self.boundary_rank is None:
+            return super()._operator(reverse)
+        if reverse:
+            raise ValueError("reverse is only available with exact environments")
+        return self._rows.operator(), self.state.arrays[self.state.center]
+
     def _advance(self):
         n = self.state
         i = n.site_of[n.center]
         move = {"kind": "start"}
-        if self.history:
+        if self.history or not self.initial_solve:
             if i == 0:
                 self.direction = 1
             elif i == n.nsites - 1:
@@ -140,10 +170,16 @@ class IsoLETTA(Sweep):
         n = self.state
         stored = sum(a.size for a in n.arrays.values())
         columns = [prod(n.dimensions[e] for e in n.groups(node)[1]) for node in n.nodes]
+        if self.boundary_rank is not None:
+            # Complex Stiefel constraints remove k^2 real coordinates per tensor.
+            return 2 * stored, 2 * stored - sum(k * k for k in columns)
         return stored, stored - sum(k * (k + 1) // 2 for k in columns)
 
     def _update(self, update):
         n = self.state
+        if self.boundary_rank is not None:
+            n.arrays[n.center] = update
+            return self._check()
         key = f"p{n.site_of[n.center]}"
         legs = n.labels[n.center]
         n.arrays[n.center] = np.moveaxis(update, 0, legs.index(key)) if key in legs else update[0]

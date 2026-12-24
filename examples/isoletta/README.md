@@ -10,6 +10,61 @@ PYTHONPATH=. python examples/isoletta/fixed.py
 PYTHONPATH=. python examples/isoletta/compare_moves.py isometric_sweeps.png
 ```
 
+## Fitted row environments for the square J₁–J₂ model
+
+Use `IsoLETTA((10, 10), D=4, j2=0.7, boundary_rank=64)` to run the linked-W
+move with a compressed environment. Omitting `boundary_rank` selects the
+original real, exact-environment sweep. The fitted method is specific to
+2D rectangles with the built-in nearest-neighbor ties. Diagonal Hamiltonian
+bonds are included independently of the ties. The examples use open
+boundaries, $J_1=1$, spin-half operators, a Néel state, seed 7, and caps of
+four for the backbone, linked W bond, and restored tie.
+
+Frozen rows carry the completed Hamiltonian and the pending spin terms across
+each cut. The contraction keeps physical column order and reuses unchanged
+rows. The rank $r$ caps the operator MPS. It does not change $D$. After a
+nontrivial cut the solver fits the entire row sum by alternating least squares
+in a Hermitian basis. It stops when the relative change in captured squared
+norm is at most $10^{-8}$ and raises if 1,000 sweeps are insufficient.
+The active row uses a complex Hermitian local solve with iterative tolerance
+$10^{-12}$. Parameter counts for this mode include both real and imaginary
+degrees of freedom. As in the exact sweep, they include gauge freedom.
+
+This is a project-specific extension of the linked-W move. The fitted
+environment gives **energy estimates** with no variational bound. Check
+rank sensitivity by measuring the same tensors again at a larger $r$.
+The fit tolerance measures the captured row norm. Energy errors need a separate check.
+
+### Local check and continuation
+
+```bash
+export PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python examples/isoletta/j1j2_rows.py --output check4 --plot
+python examples/isoletta/j1j2_rows.py --state check4/best.npz --rank 128 --measure-only
+python examples/isoletta/j1j2_rows.py --state check4/current.npz --resume-step 31 --rounds 2 --output continued4
+```
+
+The default $4\times4$ run makes 31 solves at $J_2/J_1=0.70$.
+Each run writes a new directory containing `steps.csv`, `current.npz`,
+`best.npz`, and optionally `energy.png` (requires Matplotlib).
+Use `--state` alone for a warm start with a new solve on the saved center.
+For a continuation, `--resume-step` is the completed solve count of the
+chosen state. The driver checks its center and restores the sweep direction.
+The next update moves first. The round count is the total target.
+Each new directory tracks the imported state's remeasured energy and
+subsequent updates. Earlier minima stay in the source directory.
+
+### 10 × 10 Slurm scan
+
+Run these commands from the repository root on shared storage. Set the
+account, partition, and time limit for your site. Each array covers eight
+couplings and requests 20 round trips (3,961 solves per task).
+
+```bash
+sbatch --cpus-per-task=4 --mem=64G examples/isoletta/j1j2_rows.slurm 64 scan
+sbatch --cpus-per-task=8 --mem=128G examples/isoletta/j1j2_rows.slurm 128 scan
+```
+
 ## Linked W and Moses moves at $J_2/J_1=0.50$
 
 ```bash
